@@ -101,7 +101,7 @@ class SkipRegistries(unittest.TestCase):
         lists = {"base": base, "HEAD": head}
         scanned = []
         saved = sd.list_images, sd.sbom, sys.argv
-        sd.list_images = lambda repo, rev, workdir, offline: lists[rev]
+        sd.list_images = lambda repo, rev, workdir, offline, skip=(), only=(): lists[rev]
         def fake_sbom(e, *a):
             scanned.append(e["repository"])
             raise sd.ToolError("would pull")

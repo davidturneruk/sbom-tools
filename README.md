@@ -29,7 +29,14 @@ must not read as "nothing to check".
 python3 lister/list-images.py --repo path/to/repo            # all sources
 python3 lister/list-images.py --repo path/to/repo --offline  # no network: skips helm and k3s
 python3 lister/list-images.py --repo path/to/repo --resolve  # fill in missing digests with crane
+python3 lister/list-images.py --repo . --resolve --no-resolve ghcr.io/someone  # but not these
 ```
+
+`--no-resolve` and `--resolve-only` take the same comma-separated registry hosts or
+repository prefixes as sbom-diff's `--skip-registries` and `--only-registries`, and
+sbom-diff passes those on. So a ref it won't scan is never looked up either: a new
+private image, named by tag until its first build is pinned, would otherwise fail the
+whole listing ("DENIED") on a run with no login for it.
 
 Needs Python 3 with PyYAML, and git. The `helm` source needs `helm`, and
 `--resolve` needs `crane`; set `HELM` or `CRANE` to run them another way, for
@@ -91,7 +98,8 @@ What each source finds:
   including ones a cluster may have disabled. Treat these as allowed, not as
   required.
 - **`local/…`** images (built on the host, with no registry) are listed with no
-  digest, and `--resolve` leaves them alone.
+  digest, and `--resolve` leaves them alone. So it does any ref under
+  `--no-resolve`, or outside `--resolve-only`: those keep no digest.
 
 ## diff/sbom-diff.py
 

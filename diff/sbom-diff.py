@@ -67,8 +67,10 @@ def run(cmd, env=None, input=None, retries=1):
                     f"{res.stderr.decode(errors='replace').strip()[-500:]}")
 
 
-def list_images(repo, rev, workdir, offline):
-    """Lister output for one commit, checked out in a temporary worktree."""
+def list_images(repo, rev, workdir, offline, skip=(), only=()):
+    """Lister output for one commit, checked out in a temporary worktree. Refs in a
+    skipped registry aren't resolved: there's no login for them, and they're reported
+    as not scanned whatever their digest."""
     path = os.path.join(workdir, f"tree-{rev[:12]}")
     subprocess.run(["git", "-C", repo, "worktree", "add", "--detach", "-q", path, rev],
                    check=True, capture_output=True)
@@ -79,6 +81,10 @@ def list_images(repo, rev, workdir, offline):
             cmd += ["--config", cfg]
         if offline:
             cmd.append("--offline")
+        if skip:
+            cmd += ["--no-resolve", ",".join(sorted(skip))]
+        if only:
+            cmd += ["--resolve-only", ",".join(sorted(only))]
         out = run(cmd, retries=0)
         return [json.loads(line) for line in out.decode().splitlines() if line.strip()]
     finally:
@@ -262,8 +268,8 @@ def main():
     os.environ["TMPDIR"] = workdir
     summary, annotations, gate = [], [], []
     try:
-        base = collect(list_images(args.repo, args.base, workdir, args.offline_lister))
-        head = collect(list_images(args.repo, args.head, workdir, args.offline_lister))
+        base = collect(list_images(args.repo, args.base, workdir, args.offline_lister, skip, only))
+        head = collect(list_images(args.repo, args.head, workdir, args.offline_lister, skip, only))
 
         changes = []  # (name, old entry or None, new entry)
         for key, digests in sorted(head.items()):
