@@ -21,7 +21,8 @@ Sources:
   k3s            the k3s-images.txt that the pinned K3s release publishes (needs network)
 
 --offline skips helm and k3s. --resolve fills in the digest of refs that have none,
-with `crane digest` (needs network and crane).
+with `crane digest` (needs network and crane), except refs under --no-resolve or
+outside --resolve-only (comma-separated registry hosts or repository prefixes).
 """
 import argparse
 import fnmatch
@@ -329,11 +330,21 @@ def list_k3s(cfg, version, src):
         yield entry(ref, "k3s", f"k3s {version} k3s-images.txt", src.get("host", cfg["default_host"]), cfg["platform"])
 
 
-def resolve(entries, crane_cmd):
-    """Fill in the index digest of each ref that has none. local/* refs are left alone."""
+def skipped(repository, prefixes):
+    """True when a prefix names the repository's registry host or a prefix of it
+    (the same rule as sbom-diff's --skip-registries)."""
+    return any(repository == x or repository.startswith(x.rstrip("/") + "/") for x in prefixes)
+
+
+def resolve(entries, crane_cmd, skip=(), only=()):
+    """Fill in the index digest of each ref that has none. local/* refs, refs in a
+    registry named in skip, and (when only is given) refs in any registry it doesn't
+    name are left alone: those are the ones a run won't scan, and may have no login
+    for. A new private image has only a tag until its first build is pinned."""
     cache = {}
     for e in entries:
-        if e["digest"] or e["repository"].startswith("local/"):
+        if (e["digest"] or e["repository"].startswith("local/") or skipped(e["repository"], skip)
+                or (only and not skipped(e["repository"], only))):
             continue
         name = f"{e['repository']}:{e['tag'] or 'latest'}"
         if name not in cache:
@@ -351,6 +362,10 @@ def main():
     ap.add_argument("--config", help="config file (default: <repo>/sbom/lister.yaml)")
     ap.add_argument("--offline", action="store_true", help="skip sources that need the network")
     ap.add_argument("--resolve", action="store_true", help="fill in missing digests with crane")
+    ap.add_argument("--no-resolve", default="", metavar="PREFIXES",
+                    help="comma-separated registries or repository prefixes --resolve leaves alone")
+    ap.add_argument("--resolve-only", default="", metavar="PREFIXES",
+                    help="comma-separated registries or repository prefixes: --resolve resolves only these")
     ap.add_argument("--helm", default=os.environ.get("HELM", "helm"), help="helm command (env HELM)")
     ap.add_argument("--crane", default=os.environ.get("CRANE", "crane"), help="crane command (env CRANE)")
     args = ap.parse_args()
@@ -391,7 +406,9 @@ def main():
         # must not read as "nothing to check". (BusyBox grep did exactly that once.)
         die("found no images at all")
     if args.resolve:
-        resolve(out, args.crane)
+        def prefixes(text):
+            return [x.strip() for x in text.split(",") if x.strip()]
+        resolve(out, args.crane, prefixes(args.no_resolve), prefixes(args.resolve_only))
     for e in out:
         print(json.dumps(e, sort_keys=True))
 

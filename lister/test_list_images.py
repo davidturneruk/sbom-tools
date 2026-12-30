@@ -145,5 +145,28 @@ class Kustomize(unittest.TestCase):
         self.assertIn((f"registry.example/inner@{self.D2}", "system/apps/deploy.yaml:1"), got)
 
 
+
+class Resolve(unittest.TestCase):
+    """--resolve leaves alone what the run won't scan: a new private image has only a
+    tag until its first build is pinned, and no login here can resolve it."""
+
+    def entries(self):
+        return [{"repository": r, "tag": "1", "digest": None}
+                for r in ("ghcr.io/me/new", "ghcr.io/other/app", "dhi.io/kuma", "local/x")]
+
+    def resolved(self, **kw):
+        es = self.entries()
+        li.resolve(es, "echo " + D, **kw)    # a stand-in crane that prints the digest
+        return sorted(e["repository"] for e in es if e["digest"])
+
+    def test_everything_but_local_by_default(self):
+        self.assertEqual(self.resolved(), ["dhi.io/kuma", "ghcr.io/me/new", "ghcr.io/other/app"])
+
+    def test_skipped_prefixes(self):
+        self.assertEqual(self.resolved(skip=["ghcr.io/me", "dhi.io"]), ["ghcr.io/other/app"])
+
+    def test_only(self):
+        self.assertEqual(self.resolved(only=["dhi.io"]), ["dhi.io/kuma"])
+
 if __name__ == "__main__":
     unittest.main()
